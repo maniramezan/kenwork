@@ -30,6 +30,8 @@ public final class io/github/maniramezan/kenwork/testing/FakeAuthorizationProvid
 	public fun currentAuthorization (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getCurrentToken ()Ljava/lang/String;
 	public final fun getRefreshCount ()I
+	public final fun getRejections ()Ljava/util/List;
+	public fun onAuthorizationRejected (Lio/github/maniramezan/kenwork/network/AuthorizationRejection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun refreshAuthorizationIfNeeded (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

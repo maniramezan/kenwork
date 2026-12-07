@@ -36,6 +36,40 @@ public interface AuthorizationProvider {
      * now available (and the request should be retried), `false` otherwise.
      */
     public suspend fun refreshAuthorizationIfNeeded(): Boolean
+
+    /**
+     * Tells the provider that the server rejected authorization it supplied. Mirrors SwiftyNetwork's
+     * `authorizationRejected(_:)`.
+     *
+     * [NetworkClient] calls this for every `401`, and every `403`, to a request carrying a credential
+     * this provider supplied (never for [AuthorizationType.None]), and suspends until it returns, before anything else: before checking
+     * [NetworkClientConfiguration.maxAuthRefreshAttempts] and before [refreshAuthorizationIfNeeded].
+     * So it also sees the last rejection, after which the client refreshes no more and fails the
+     * request; and a `403`, which the client never refreshes. It is the only place that sees the
+     * exact credential the server rejected together with the response, whose body the client
+     * otherwise discards ([NetworkError.Unauthorized] and [NetworkError.Forbidden] carry none).
+     *
+     * A request sent before a refresh can be rejected after it, carrying a credential the provider
+     * already replaced: compare [AuthorizationRejection.authorization] with the credential you care
+     * about before acting. A provider that ends its session here should make
+     * [refreshAuthorizationIfNeeded] return `false`, so the client stops retrying.
+     *
+     * While this runs for a credential, the client does not report that credential again, neither
+     * for a request awaited from here that carries it, such as a sign-out, nor for one rejected
+     * concurrently; those still go through the refresh flow. Everything else is reported: a newer
+     * credential, and any rejection after this returns, including one of a request launched from here
+     * in another scope. Keep the chain finite yourself: act once per credential, and once the session
+     * has ended, make [refreshAuthorizationIfNeeded] return `false`.
+     *
+     * This runs in the request's coroutine: when the request is cancelled, suspending work here is
+     * cancelled with it, so run work that must survive the request's cancellation in a scope of your
+     * own, whose requests are reported like any other. A cancelled request is then not refreshed. An
+     * exception thrown from here, a cancellation of the provider's own such as a `withTimeout`
+     * included, is logged and the request continues. The default does nothing.
+     *
+     * @param rejection the credential the request carried and the response that rejected it.
+     */
+    public suspend fun onAuthorizationRejected(rejection: AuthorizationRejection) {}
 }
 
 /**

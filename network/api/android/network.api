@@ -13,7 +13,22 @@ public final class io/github/maniramezan/kenwork/network/ApiClientKt {
 
 public abstract interface class io/github/maniramezan/kenwork/network/AuthorizationProvider {
 	public abstract fun currentAuthorization (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun onAuthorizationRejected (Lio/github/maniramezan/kenwork/network/AuthorizationRejection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun refreshAuthorizationIfNeeded (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/maniramezan/kenwork/network/AuthorizationProvider$DefaultImpls {
+	public static fun onAuthorizationRejected (Lio/github/maniramezan/kenwork/network/AuthorizationProvider;Lio/github/maniramezan/kenwork/network/AuthorizationRejection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/maniramezan/kenwork/network/AuthorizationRejection {
+	public fun <init> (Lio/github/maniramezan/kenwork/network/AuthorizationType;ILjava/util/Map;[B)V
+	public final fun getAuthorization ()Lio/github/maniramezan/kenwork/network/AuthorizationType;
+	public final fun getBody ()[B
+	public final fun getHeaders ()Ljava/util/Map;
+	public final fun getStatusCode ()I
+	public final fun header (Ljava/lang/String;)Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface class io/github/maniramezan/kenwork/network/AuthorizationType {
@@ -419,6 +434,7 @@ public final class io/github/maniramezan/kenwork/network/OAuthAuthorizationProvi
 	public final fun close ()V
 	public final fun currentAccessToken (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun currentAuthorization (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun onAuthorizationRejected (Lio/github/maniramezan/kenwork/network/AuthorizationRejection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun refreshAuthorizationIfNeeded (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
