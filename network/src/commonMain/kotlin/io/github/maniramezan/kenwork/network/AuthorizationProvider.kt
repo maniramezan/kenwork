@@ -34,8 +34,38 @@ public interface AuthorizationProvider {
     /**
      * Attempts to refresh the credential after a `401`. Returns `true` if a fresh credential is
      * now available (and the request should be retried), `false` otherwise.
+     *
+     * [NetworkClient] calls [refreshAuthorization] instead, whose default calls this.
      */
     public suspend fun refreshAuthorizationIfNeeded(): Boolean
+
+    /**
+     * Refreshes the credential after the server answered [rejected], the exact authorization a
+     * request carried, with a `401`. Mirrors SwiftyNetwork's `refreshAuthorization(rejecting:)`.
+     *
+     * [NetworkClient] calls this, not [refreshAuthorizationIfNeeded], after
+     * [onAuthorizationRejected] returns for the request. Use [rejected] to skip redundant refreshes:
+     * when several requests fail with the same expired token, only the first needs to refresh, and
+     * the rest can return `true` once the current credential differs from [rejected]. That matters
+     * for servers that rotate refresh tokens, where a second refresh with a consumed refresh token
+     * fails and signs the user out. Concurrent requests call this concurrently, so compare and
+     * refresh under one lock, or two requests that failed together both refresh; and treat a
+     * differing credential as a replacement only when it is usable, not a signed-out placeholder.
+     *
+     * It also lets a provider refuse a credential it knows can never work again, such as one whose
+     * rejection ended the session. A request rejected concurrently with the same credential is not
+     * reported to [onAuthorizationRejected] while that hook runs for it, and can reach this before
+     * the hook has decided: a provider that must refuse such a credential should mark it before the
+     * hook's first suspension point, or wait here for the hook's verdict on [rejected].
+     *
+     * Returns `true` if a fresh credential is now available (and the request should be retried),
+     * `false` otherwise. The default calls [refreshAuthorizationIfNeeded], so a provider that
+     * doesn't override this keeps its behavior.
+     *
+     * @param rejected the authorization the rejected request carried; [AuthorizationType.None] when
+     *   the provider supplied no credential.
+     */
+    public suspend fun refreshAuthorization(rejected: AuthorizationType): Boolean = refreshAuthorizationIfNeeded()
 
     /**
      * Tells the provider that the server rejected authorization it supplied. Mirrors SwiftyNetwork's
@@ -43,7 +73,7 @@ public interface AuthorizationProvider {
      *
      * [NetworkClient] calls this for every `401`, and every `403`, to a request carrying a credential
      * this provider supplied (never for [AuthorizationType.None]), and suspends until it returns, before anything else: before checking
-     * [NetworkClientConfiguration.maxAuthRefreshAttempts] and before [refreshAuthorizationIfNeeded].
+     * [NetworkClientConfiguration.maxAuthRefreshAttempts] and before [refreshAuthorization].
      * So it also sees the last rejection, after which the client refreshes no more and fails the
      * request; and a `403`, which the client never refreshes. It is the only place that sees the
      * exact credential the server rejected together with the response, whose body the client
@@ -52,14 +82,15 @@ public interface AuthorizationProvider {
      * A request sent before a refresh can be rejected after it, carrying a credential the provider
      * already replaced: compare [AuthorizationRejection.authorization] with the credential you care
      * about before acting. A provider that ends its session here should make
-     * [refreshAuthorizationIfNeeded] return `false`, so the client stops retrying.
+     * [refreshAuthorization] return `false`, so the client stops retrying.
      *
      * While this runs for a credential, the client does not report that credential again, neither
      * for a request awaited from here that carries it, such as a sign-out, nor for one rejected
-     * concurrently; those still go through the refresh flow. Everything else is reported: a newer
+     * concurrently; those still go through the refresh flow, and may reach [refreshAuthorization]
+     * while this is still running. Everything else is reported: a newer
      * credential, and any rejection after this returns, including one of a request launched from here
      * in another scope. Keep the chain finite yourself: act once per credential, and once the session
-     * has ended, make [refreshAuthorizationIfNeeded] return `false`.
+     * has ended, make [refreshAuthorization] return `false`.
      *
      * This runs in the request's coroutine: when the request is cancelled, suspending work here is
      * cancelled with it, so run work that must survive the request's cancellation in a scope of your
@@ -103,12 +134,17 @@ public class OAuthAuthorizationProvider(
 
     override suspend fun currentAuthorization(): AuthorizationType = AuthorizationType.Bearer(mutex.withLock { accessToken })
 
-    override suspend fun refreshAuthorizationIfNeeded(): Boolean = refreshAuthorization(rejectedAccessToken = null)
+    override suspend fun refreshAuthorizationIfNeeded(): Boolean = refresh(rejectedAccessToken = null)
 
-    /** Refreshes only if the rejected credential is still current, joining any in-flight refresh. */
-    internal suspend fun refreshAfterRejection(rejectedAccessToken: String): Boolean = refreshAuthorization(rejectedAccessToken)
+    /**
+     * Refreshes only if [rejected] is still the current token, joining any in-flight refresh; a
+     * rejection of an already-replaced token returns `true` and the request retries with the new one.
+     * A [rejected] that is not a bearer token refreshes unconditionally.
+     */
+    override suspend fun refreshAuthorization(rejected: AuthorizationType): Boolean =
+        refresh(rejectedAccessToken = (rejected as? AuthorizationType.Bearer)?.token)
 
-    private suspend fun refreshAuthorization(rejectedAccessToken: String?): Boolean {
+    private suspend fun refresh(rejectedAccessToken: String?): Boolean {
         val deferred =
             mutex.withLock {
                 if (closed) return false
@@ -147,7 +183,8 @@ public class OAuthAuthorizationProvider(
     /**
      * Cancels the internal coroutine scope used to coalesce refreshes. Call when the provider is
      * discarded (e.g. on sign-out): any in-flight refresh is cancelled, and it and every subsequent
-     * [refreshAuthorizationIfNeeded] report `false`, so requests fail with
+     * [refreshAuthorizationIfNeeded] and [refreshAuthorization] report `false`, a rejection of an
+     * already-replaced token included, so requests fail with
      * [NetworkError.AuthorizationRefreshFailed] instead of refreshing.
      */
     public fun close() {
@@ -155,11 +192,3 @@ public class OAuthAuthorizationProvider(
         scope.cancel()
     }
 }
-
-/** Gives the built-in OAuth provider the rejected credential; other providers retain their refresh contract. */
-internal suspend fun AuthorizationProvider.refreshAfterRejection(authorization: AuthorizationType): Boolean =
-    if (this is OAuthAuthorizationProvider && authorization is AuthorizationType.Bearer) {
-        refreshAfterRejection(authorization.token)
-    } else {
-        refreshAuthorizationIfNeeded()
-    }

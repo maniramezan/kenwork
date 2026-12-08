@@ -148,10 +148,13 @@ first acquires the mutex and starts a single refresh `Deferred`; the rest observ
 `Deferred` and await the same result. `refreshTokenHandler` therefore runs **once** per burst.
 This mirrors SwiftyNetwork's in-flight `Task` and ExampleApp's Firebase sign-in mutex.
 
-The built-in OAuth provider also compares the token rejected by a `401` with its current token
-under that mutex. A late rejection of an already-replaced token reuses the new credential without
-starting another refresh; it still joins a refresh that is currently in flight. Custom providers
-retain their existing `refreshAuthorizationIfNeeded()` contract.
+`NetworkClient` refreshes through `refreshAuthorization(rejected)`, passing the exact credential the
+server rejected, like SwiftyNetwork's `refreshAuthorization(rejecting:)`. Its default calls
+`refreshAuthorizationIfNeeded()`, so a provider that doesn't override it keeps its behavior. The
+built-in OAuth provider overrides it and compares the rejected token with its current token under
+that mutex. A late rejection of an already-replaced token reuses the new credential without
+starting another refresh; it still joins a refresh that is currently in flight. A custom provider
+can do the same, or refuse a credential it knows can never work again.
 
 ### Authorization the provider cannot supply
 
@@ -165,7 +168,7 @@ client reporting the real problem.
 ### 401 refresh-and-retry
 
 `NetworkClient` resolves authorization (endpoint-level first, else the provider), sends the
-request, and on `401` calls `refreshAuthorizationIfNeeded()`, waits `retryDelayMillis`, and retries
+request, and on `401` calls `refreshAuthorization(rejected)`, waits `retryDelayMillis`, and retries
 up to `maxAuthRefreshAttempts` (default 1). If refresh fails it throws
 `NetworkError.AuthorizationRefreshFailed`.
 
