@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.withLock
  *
  * @param initialToken the token returned before any refresh, or `null` for no authorization.
  * @param refreshedToken the token to switch to on a successful refresh.
- * @param refreshSucceeds whether [refreshAuthorizationIfNeeded] reports success.
+ * @param refreshSucceeds whether a refresh reports success.
  */
 public class FakeAuthorizationProvider(
     initialToken: String? = "token",
@@ -35,7 +35,16 @@ public class FakeAuthorizationProvider(
     public val rejections: List<AuthorizationRejection>
         get() = synchronized(recordedRejections) { recordedRejections.toList() }
 
-    /** How many times [refreshAuthorizationIfNeeded] has been invoked. */
+    private val recordedRefreshes = mutableListOf<AuthorizationType>()
+
+    /**
+     * The rejected credential each [refreshAuthorization] call was given, in order: the credential
+     * a refresh was asked to replace, not the one it produced.
+     */
+    public val refreshRejectedCredentials: List<AuthorizationType>
+        get() = synchronized(recordedRefreshes) { recordedRefreshes.toList() }
+
+    /** How many times a refresh has been invoked, through either refresh method. */
     @Volatile
     public var refreshCount: Int = 0
         private set
@@ -46,6 +55,12 @@ public class FakeAuthorizationProvider(
     /** Records [rejection] in [rejections]. */
     override suspend fun onAuthorizationRejected(rejection: AuthorizationRejection) {
         synchronized(recordedRejections) { recordedRejections += rejection }
+    }
+
+    /** Records [rejected] in [refreshRejectedCredentials], then refreshes like [refreshAuthorizationIfNeeded]. */
+    override suspend fun refreshAuthorization(rejected: AuthorizationType): Boolean {
+        synchronized(recordedRefreshes) { recordedRefreshes += rejected }
+        return refreshAuthorizationIfNeeded()
     }
 
     override suspend fun refreshAuthorizationIfNeeded(): Boolean =

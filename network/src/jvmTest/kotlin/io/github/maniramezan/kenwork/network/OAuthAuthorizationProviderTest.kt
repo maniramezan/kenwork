@@ -35,7 +35,10 @@ class OAuthAuthorizationProviderTest {
                 assertTrue(provider.refreshAuthorizationIfNeeded())
                 val refresh = async { provider.refreshAuthorizationIfNeeded() }
                 refreshing.await()
-                val staleRejection = async(start = CoroutineStart.UNDISPATCHED) { provider.refreshAfterRejection("old") }
+                val staleRejection =
+                    async(start = CoroutineStart.UNDISPATCHED) {
+                        provider.refreshAuthorization(AuthorizationType.Bearer("old"))
+                    }
                 assertFalse(staleRejection.isCompleted)
 
                 allowRefresh.complete(Unit)
@@ -62,7 +65,7 @@ class OAuthAuthorizationProviderTest {
             assertTrue(provider.refreshAuthorizationIfNeeded())
             provider.close()
 
-            assertFalse(provider.refreshAfterRejection("old"))
+            assertFalse(provider.refreshAuthorization(AuthorizationType.Bearer("old")))
             assertEquals(1, calls.get())
         }
 
@@ -91,6 +94,36 @@ class OAuthAuthorizationProviderTest {
             } finally {
                 provider.close()
             }
+        }
+
+    @Test
+    fun `a rejection without a bearer token refreshes unconditionally`() =
+        runTest {
+            val calls = AtomicInteger()
+            val provider =
+                OAuthAuthorizationProvider("old") {
+                    calls.incrementAndGet()
+                    "new"
+                }
+
+            assertTrue(provider.refreshAuthorization(AuthorizationType.None))
+            assertEquals(1, calls.get())
+            assertEquals("new", provider.currentAccessToken())
+        }
+
+    @Test
+    fun `a rejection of the current token refreshes it`() =
+        runTest {
+            val calls = AtomicInteger()
+            val provider =
+                OAuthAuthorizationProvider("old") {
+                    calls.incrementAndGet()
+                    "new"
+                }
+
+            assertTrue(provider.refreshAuthorization(AuthorizationType.Bearer("old")))
+            assertTrue(provider.refreshAuthorization(AuthorizationType.Bearer("old")))
+            assertEquals(1, calls.get())
         }
 
     @Test

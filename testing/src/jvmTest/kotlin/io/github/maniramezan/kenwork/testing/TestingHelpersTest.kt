@@ -97,6 +97,16 @@ class TestingHelpersTest {
         }
 
     @Test
+    fun `FakeAuthorizationProvider records the credential each refresh replaces`() =
+        runTest {
+            val provider = FakeAuthorizationProvider(initialToken = "t", refreshedToken = "r")
+            assertTrue(provider.refreshAuthorization(AuthorizationType.Bearer("t")))
+            assertEquals(listOf<AuthorizationType>(AuthorizationType.Bearer("t")), provider.refreshRejectedCredentials)
+            assertEquals(AuthorizationType.Bearer("r"), provider.currentAuthorization())
+            assertEquals(1, provider.refreshCount)
+        }
+
+    @Test
     fun `FakeAuthorizationProvider records every rejection in order`() =
         runTest {
             val provider = FakeAuthorizationProvider(initialToken = "t")

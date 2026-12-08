@@ -11,6 +11,7 @@ for the parity tests in `:network`, `:cache`, and `:repository`.
 | Authorization kinds | `AuthorizationType` | `AuthorizationType` (sealed) |
 | Auth provider | `AuthorizationProvider` (throwing `currentAuthorization()` → `authorizationUnavailable(underlying:)`) | `AuthorizationProvider` (throwing `currentAuthorization()` → `NetworkError.AuthorizationUnavailable`) |
 | Rejected credential | `AuthorizationProvider.authorizationRejected(_:)` with `AuthorizationRejection` (credential + `HTTPResponse`), every `401`/`403` incl. the last | `AuthorizationProvider.onAuthorizationRejected(rejection)` with `AuthorizationRejection` (credential, status, headers, body), every `401`/`403` incl. the last |
+| Refresh after a `401` | `AuthorizationProvider.refreshAuthorization(rejecting:)`, told the rejected credential; throws when it can't refresh | `AuthorizationProvider.refreshAuthorization(rejected)`, told the rejected credential; returns `false` when it can't refresh. Its default calls `refreshAuthorizationIfNeeded()`, which kenwork keeps and SwiftyNetwork 2.0 removed |
 | OAuth provider | `OAuthAuthorizationProvider` (actor) | `OAuthAuthorizationProvider` (`Mutex` + `Deferred`) |
 | Client | `NetworkClient` (actor) | `NetworkClient` (`Mutex`-guarded) |
 | Client config | `NetworkClientConfiguration` | `NetworkClientConfiguration` |

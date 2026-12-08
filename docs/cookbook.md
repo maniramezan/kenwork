@@ -165,6 +165,28 @@ class SessionAuthProvider(private val session: SessionStore) : AuthorizationProv
 }
 ```
 
+The client refreshes through `refreshAuthorization(rejected)`, which is told the credential the
+server rejected; its default calls `refreshAuthorizationIfNeeded()`. Override it to skip a refresh
+when a late `401` carries a token you have already replaced, which matters when each refresh
+rotates a single-use refresh token:
+
+```kotlin
+private val refreshMutex = Mutex()
+
+override suspend fun refreshAuthorization(rejected: AuthorizationType): Boolean =
+    // Requests that failed together call this together: compare and refresh under one lock.
+    refreshMutex.withLock {
+        // The session is over: no credential can work again.
+        if (sessionEnded) return false
+        // Another request already replaced this token: retry with the current one.
+        if ((rejected as? AuthorizationType.Bearer)?.token != session.token()) return true
+        refreshAuthorizationIfNeeded()
+    }
+```
+
+A provider that wraps another one should forward both refresh methods, or the wrapped provider's
+`refreshAuthorization` never runs.
+
 With `OAuthAuthorizationProvider`, late `401` responses for an already-replaced token replay
 with the current token instead of minting another one. Concurrent refreshes still share one
 in-flight operation, and `maxAuthRefreshAttempts` continues to bound each request's replays.
