@@ -1,6 +1,7 @@
 package io.github.maniramezan.kenwork.testing
 
 import io.github.maniramezan.kenwork.network.AuthorizationProvider
+import io.github.maniramezan.kenwork.network.AuthorizationRejection
 import io.github.maniramezan.kenwork.network.AuthorizationType
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,6 +26,15 @@ public class FakeAuthorizationProvider(
     public var currentToken: String? = initialToken
         private set
 
+    private val recordedRejections = mutableListOf<AuthorizationRejection>()
+
+    /**
+     * Every rejection passed to [onAuthorizationRejected], in order, including a last one after
+     * which the client did not refresh.
+     */
+    public val rejections: List<AuthorizationRejection>
+        get() = synchronized(recordedRejections) { recordedRejections.toList() }
+
     /** How many times [refreshAuthorizationIfNeeded] has been invoked. */
     @Volatile
     public var refreshCount: Int = 0
@@ -32,6 +42,11 @@ public class FakeAuthorizationProvider(
 
     override suspend fun currentAuthorization(): AuthorizationType =
         currentToken?.let { AuthorizationType.Bearer(it) } ?: AuthorizationType.None
+
+    /** Records [rejection] in [rejections]. */
+    override suspend fun onAuthorizationRejected(rejection: AuthorizationRejection) {
+        synchronized(recordedRejections) { recordedRejections += rejection }
+    }
 
     override suspend fun refreshAuthorizationIfNeeded(): Boolean =
         mutex.withLock {

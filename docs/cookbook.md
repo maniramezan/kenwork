@@ -134,6 +134,37 @@ class FirebaseAuthProvider(private val auth: FirebaseAuth) : AuthorizationProvid
 }
 ```
 
+To act on the server's verdict about a specific credential, override `onAuthorizationRejected`.
+The client calls it for every `401` and `403` to a request carrying your provider's credential, the last one
+included, with the exact credential and the response body (which `NetworkError.Unauthorized` and
+`NetworkError.Forbidden` don't carry). For example, end the session when the server rejects, with a
+code in the body, a token the provider refreshed moments earlier:
+
+```kotlin
+class SessionAuthProvider(private val session: SessionStore) : AuthorizationProvider {
+    @Volatile private var refreshedToken: String? = null
+    @Volatile private var sessionEnded = false
+
+    override suspend fun currentAuthorization() = AuthorizationType.Bearer(session.token())
+
+    override suspend fun onAuthorizationRejected(rejection: AuthorizationRejection) {
+        // Act once: rejections that follow the end of the session change nothing.
+        if (sessionEnded) return
+        // A late rejection can carry a token that was already replaced: act only on the new one.
+        val token = (rejection.authorization as? AuthorizationType.Bearer)?.token ?: return
+        if (token != refreshedToken || "\"account_disabled\"" !in rejection.body.decodeToString()) return
+        sessionEnded = true
+        session.end()
+    }
+
+    override suspend fun refreshAuthorizationIfNeeded(): Boolean {
+        if (sessionEnded) return false
+        refreshedToken = session.reauthenticate() ?: return false
+        return true
+    }
+}
+```
+
 With `OAuthAuthorizationProvider`, late `401` responses for an already-replaced token replay
 with the current token instead of minting another one. Concurrent refreshes still share one
 in-flight operation, and `maxAuthRefreshAttempts` continues to bound each request's replays.

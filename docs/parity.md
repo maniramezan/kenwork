@@ -10,6 +10,7 @@ for the parity tests in `:network`, `:cache`, and `:repository`.
 | Endpoint | `NetworkEndpoint` protocol | `NetworkEndpoint` interface |
 | Authorization kinds | `AuthorizationType` | `AuthorizationType` (sealed) |
 | Auth provider | `AuthorizationProvider` (throwing `currentAuthorization()` → `authorizationUnavailable(underlying:)`) | `AuthorizationProvider` (throwing `currentAuthorization()` → `NetworkError.AuthorizationUnavailable`) |
+| Rejected credential | `AuthorizationProvider.authorizationRejected(_:)` with `AuthorizationRejection` (credential + `HTTPResponse`), every `401`/`403` incl. the last | `AuthorizationProvider.onAuthorizationRejected(rejection)` with `AuthorizationRejection` (credential, status, headers, body), every `401`/`403` incl. the last |
 | OAuth provider | `OAuthAuthorizationProvider` (actor) | `OAuthAuthorizationProvider` (`Mutex` + `Deferred`) |
 | Client | `NetworkClient` (actor) | `NetworkClient` (`Mutex`-guarded) |
 | Client config | `NetworkClientConfiguration` | `NetworkClientConfiguration` |

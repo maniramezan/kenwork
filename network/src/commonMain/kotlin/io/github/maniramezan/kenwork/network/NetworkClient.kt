@@ -6,6 +6,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -16,6 +17,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -51,6 +54,12 @@ public class NetworkClient(
     }
 
     private val mutex = Mutex()
+
+    /**
+     * Credentials whose [AuthorizationProvider.onAuthorizationRejected] call is running. Guarded by
+     * its own monitor, which is never held across a suspension.
+     */
+    private val credentialsBeingReported = mutableListOf<AuthorizationType>()
     private var configuration: NetworkClientConfiguration = configuration
     private var holder: ClientHolder = ClientHolder(buildHttpClient(configuration))
     private var closed: Boolean = false
@@ -200,8 +209,13 @@ public class NetworkClient(
                     ?: provider?.authorizationOrFail()
                     ?: AuthorizationType.None
             val response = performCall(client, endpoint, body, bodyType, auth, attempt, config.requestHeaderProvider)
-            if (response.status != HttpStatusCode.Unauthorized) return response
-            if (!usesProviderAuthorization || provider == null || authAttempt >= config.maxAuthRefreshAttempts) return response
+            val status = response.status
+            if (status != HttpStatusCode.Unauthorized && status != HttpStatusCode.Forbidden) return response
+            if (!usesProviderAuthorization || provider == null) return response
+            provider.notifyRejection(auth, response, endpoint)
+            if (status != HttpStatusCode.Unauthorized || authAttempt >= config.maxAuthRefreshAttempts) return response
+            // A caller cancelled while the provider looked at the rejection gets no refresh.
+            currentCoroutineContext().ensureActive()
 
             // Discard the 401 body so the connection is released before we retry.
             response.drainBody()
@@ -209,6 +223,71 @@ public class NetworkClient(
             authAttempt++
             if (config.retryDelayMillis > 0) delay(config.retryDelayMillis)
         }
+    }
+
+    /**
+     * Passes the rejection, with the body read before anything drains it, to
+     * [AuthorizationProvider.onAuthorizationRejected].
+     *
+     * Skipped when the provider supplied no credential, and while the provider's hook is already
+     * running for this credential: a request the hook awaits that carries the same credential, such
+     * as a sign-out, would otherwise call the hook again, and again. An exception from the provider,
+     * a cancellation of its own included, is logged and ignored; when the request itself was
+     * cancelled, the caller's next cancellation check fails it.
+     */
+    private suspend fun AuthorizationProvider.notifyRejection(
+        auth: AuthorizationType,
+        response: HttpResponse,
+        endpoint: NetworkEndpoint,
+    ) {
+        if (auth == AuthorizationType.None) return
+        val claimed =
+            synchronized(credentialsBeingReported) {
+                if (auth in credentialsBeingReported) false else credentialsBeingReported.add(auth)
+            }
+        if (!claimed) return
+        try {
+            val rejection =
+                try {
+                    AuthorizationRejection(
+                        authorization = auth,
+                        statusCode = response.status.value,
+                        headers = response.headers.entries().associate { (name, values) -> name to values },
+                        body = response.readRawBytes(),
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (
+                    @Suppress("TooGenericExceptionCaught") error: Exception,
+                ) {
+                    KenworkLogger.error(
+                        "Could not read a rejected response for AuthorizationProvider.onAuthorizationRejected",
+                        error,
+                        attributes = mapOf("kenwork.endpoint_id" to endpoint.endpointId()),
+                    )
+                    return
+                }
+            onAuthorizationRejected(rejection)
+        } catch (cancellation: CancellationException) {
+            if (currentCoroutineContext().isActive) logRejectionHookFailure(cancellation, endpoint)
+        } catch (
+            @Suppress("TooGenericExceptionCaught") error: Exception,
+        ) {
+            logRejectionHookFailure(error, endpoint)
+        } finally {
+            synchronized(credentialsBeingReported) { credentialsBeingReported.remove(auth) }
+        }
+    }
+
+    private fun logRejectionHookFailure(
+        error: Throwable,
+        endpoint: NetworkEndpoint,
+    ) {
+        KenworkLogger.error(
+            "AuthorizationProvider.onAuthorizationRejected threw; the request continues",
+            error,
+            attributes = mapOf("kenwork.endpoint_id" to endpoint.endpointId()),
+        )
     }
 
     /**

@@ -15,6 +15,8 @@ is not enough.
 |---|---|---|
 | New class, new function, new top-level declaration in a **new** file | Yes | KDoc + tests |
 | New parameter on an existing function/constructor (even with a default) | **No** | Add a hidden shim (step 2) |
+| New interface member **with a default body** | Yes (compiled as a JVM default plus `$DefaultImpls`; check `apiDump`) | KDoc + tests; callers' old implementations keep the default |
+| New **abstract** interface member | **No** | Give it a default body instead |
 | Changing a default value | Yes (ABI) | Document the behavior change in the PR description |
 | Changing a parameter or return type | **No** | Add a new overload, deprecate the old one normally |
 | Removing/renaming a public declaration | **No** | Deprecate (WARNING → ERROR → HIDDEN) across releases |

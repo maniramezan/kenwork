@@ -1,5 +1,6 @@
 package io.github.maniramezan.kenwork.testing
 
+import io.github.maniramezan.kenwork.network.AuthorizationRejection
 import io.github.maniramezan.kenwork.network.AuthorizationType
 import io.github.maniramezan.kenwork.network.DefaultRetryPolicy
 import io.github.maniramezan.kenwork.network.HttpMethod
@@ -93,5 +94,18 @@ class TestingHelpersTest {
             assertEquals(AuthorizationType.None, provider.currentAuthorization())
             assertFalse(provider.refreshAuthorizationIfNeeded())
             assertEquals(1, provider.refreshCount)
+        }
+
+    @Test
+    fun `FakeAuthorizationProvider records every rejection in order`() =
+        runTest {
+            val provider = FakeAuthorizationProvider(initialToken = "t")
+            val first = AuthorizationRejection(AuthorizationType.Bearer("t"), 401, emptyMap(), ByteArray(0))
+            val second = AuthorizationRejection(AuthorizationType.Bearer("r"), 403, emptyMap(), ByteArray(0))
+
+            provider.onAuthorizationRejected(first)
+            provider.onAuthorizationRejected(second)
+
+            assertEquals(listOf(first, second), provider.rejections)
         }
 }

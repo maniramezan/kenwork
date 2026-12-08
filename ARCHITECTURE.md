@@ -169,6 +169,15 @@ request, and on `401` calls `refreshAuthorizationIfNeeded()`, waits `retryDelayM
 up to `maxAuthRefreshAttempts` (default 1). If refresh fails it throws
 `NetworkError.AuthorizationRefreshFailed`.
 
+Before that, for every `401` or `403` to a request carrying a credential the provider supplied, it
+suspends on `onAuthorizationRejected` with an `AuthorizationRejection`: the credential it sent, the
+status, the headers and the body, read before the client drains it. This runs before the attempts
+check, so the provider also sees the last rejection, and a `403`, which is never refreshed. A request
+with no credential is not reported, and while the hook runs for a credential, the client does not
+report that credential again (a sign-out the hook awaits, or a concurrent rejection); those still go
+through the refresh flow. A request cancelled meanwhile is not refreshed; any exception from the hook,
+including a cancellation of the provider's own, is logged and ignored.
+
 ## Platform boundaries and shared code
 
 The OkHttp engine lets kenwork reuse a mature ecosystem directly: `Interceptor`s (e.g. an APITrace
